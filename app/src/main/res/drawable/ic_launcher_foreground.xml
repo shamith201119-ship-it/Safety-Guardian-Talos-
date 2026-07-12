@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Centered white shield with a glowing red-pink safety heart inside -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 C63.5,24 74,28 74,28 L74,51 C74,66 63.5,74.5 54,78 C44.5,74.5 34,66 34,51 L34,28 C34,28 44.5,24 54,24 Z" />
+    <path
+        android:fillColor="#E91E63"
+        android:pathData="M54,36 C57.5,32.5 63,35 63,40 C63,45.5 54,51.5 54,51.5 C54,51.5 45,45.5 45,40 C45,35 50.5,32.5 54,36 Z" />
+</vector>
