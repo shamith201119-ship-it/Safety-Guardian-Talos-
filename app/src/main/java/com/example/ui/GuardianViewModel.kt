@@ -81,6 +81,22 @@ class GuardianViewModel(private val repository: GuardianRepository) : ViewModel(
     private var mediaPlayer: MediaPlayer? = null
     private var flashlightJob: Job? = null
 
+    // Safe Walk / Arrival Timer states
+    private val _arrivalTimer = MutableStateFlow(0)
+    val arrivalTimer: StateFlow<Int> = _arrivalTimer.asStateFlow()
+
+    private val _isArrivalTimerActive = MutableStateFlow(false)
+    val isArrivalTimerActive: StateFlow<Boolean> = _isArrivalTimerActive.asStateFlow()
+
+    private var arrivalTimerJob: Job? = null
+
+    // Fake Call Simulator states
+    private val _isFakeCallActive = MutableStateFlow(false)
+    val isFakeCallActive: StateFlow<Boolean> = _isFakeCallActive.asStateFlow()
+
+    private val _fakeCallerName = MutableStateFlow("Mom (Guardian)")
+    val fakeCallerName: StateFlow<String> = _fakeCallerName.asStateFlow()
+
     init {
         // Observe user profile to determine initial screen state
         viewModelScope.launch {
@@ -139,13 +155,14 @@ class GuardianViewModel(private val repository: GuardianRepository) : ViewModel(
         }
     }
 
-    fun registerUser(name: String, phone: String, email: String, message: String) {
+    fun registerUser(name: String, phone: String, email: String, message: String, pin: String) {
         viewModelScope.launch {
             val user = UserEntity(
                 name = name,
                 phone = phone,
                 email = email,
                 emergencyMessage = message,
+                pin = pin,
                 isSetupCompleted = false
             )
             repository.saveUserProfile(user)
@@ -247,7 +264,7 @@ class GuardianViewModel(private val repository: GuardianRepository) : ViewModel(
         }
     }
 
-    private fun stopSOSTimer() {
+    fun stopSOSTimer() {
         sosTimerJob?.cancel()
         sosTimerJob = null
     }
@@ -486,11 +503,54 @@ class GuardianViewModel(private val repository: GuardianRepository) : ViewModel(
         }
     }
 
+    // --- Safe Walk / Arrival Timer ---
+    fun startArrivalTimer(seconds: Int) {
+        _arrivalTimer.value = seconds
+        _isArrivalTimerActive.value = true
+        arrivalTimerJob?.cancel()
+        arrivalTimerJob = viewModelScope.launch {
+            while (_arrivalTimer.value > 0 && _isArrivalTimerActive.value) {
+                delay(1000)
+                _arrivalTimer.value -= 1
+            }
+            if (_arrivalTimer.value == 0 && _isArrivalTimerActive.value) {
+                _isArrivalTimerActive.value = false
+                // Automatically trigger SOS Active screen!
+                navigateTo(ScreenState.SOSActive)
+            }
+        }
+    }
+
+    fun stopArrivalTimer() {
+        _isArrivalTimerActive.value = false
+        arrivalTimerJob?.cancel()
+        arrivalTimerJob = null
+    }
+
+    suspend fun verifyPin(enteredPin: String): Boolean {
+        val user = repository.getUserProfileDirect()
+        val savedPin = user?.pin ?: "1234"
+        return enteredPin == savedPin
+    }
+
+    // --- Fake Call Simulator ---
+    fun triggerFakeCall(callerName: String = "Mom") {
+        _fakeCallerName.value = callerName
+        _isFakeCallActive.value = true
+        incrementFeatureCount("fake_call_triggered")
+    }
+
+    fun stopFakeCall() {
+        _isFakeCallActive.value = false
+    }
+
     override fun onCleared() {
         super.onCleared()
         stopSiren()
         stopFlashlight()
         stopSOSTimer()
+        stopArrivalTimer()
+        stopFakeCall()
     }
 }
 

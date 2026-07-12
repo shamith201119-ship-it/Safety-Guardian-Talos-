@@ -10,6 +10,7 @@ data class UserEntity(
     val phone: String,
     val email: String,
     val emergencyMessage: String,
+    val pin: String = "1234",
     val isSetupCompleted: Boolean = false
 )
 
