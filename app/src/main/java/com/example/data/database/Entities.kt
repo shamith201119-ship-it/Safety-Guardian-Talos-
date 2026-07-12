@@ -33,5 +33,8 @@ data class AppSettingsEntity(
     val callTrustedEnabled: Boolean = true,
     val sosLightEnabled: Boolean = true,
     val sosCallOfficialEnabled: Boolean = true,
-    val themePreference: String = "system"
+    val themePreference: String = "system",
+    val locationSharingEnabled: Boolean = true,
+    val shortcutKey: String = "VOLUME_UP",
+    val shortcutPressCount: Int = 3
 )

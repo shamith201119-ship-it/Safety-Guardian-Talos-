@@ -29,6 +29,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -48,6 +50,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.database.*
 import com.example.ui.*
 import com.example.ui.theme.MyApplicationTheme
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 
 class MainActivity : ComponentActivity() {
 
@@ -59,10 +63,23 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+
         val database = AppDatabase.getInstance(this)
         val repository = GuardianRepository(database)
         val factory = GuardianViewModelFactory(repository)
         viewModel = ViewModelProvider(this, factory)[GuardianViewModel::class.java]
+
+        handleIntent(intent)
 
         setContent {
             val settings by viewModel.appSettings.collectAsStateWithLifecycle()
@@ -99,7 +116,7 @@ class MainActivity : ComponentActivity() {
                                 is ScreenState.Login -> LoginScreen(viewModel)
                                 is ScreenState.Setup -> SetupScreen(viewModel)
                                 is ScreenState.MainDashboard -> DashboardScreen(viewModel)
-                                is ScreenState.SOSActive -> SOSActiveScreen(viewModel)
+                                is ScreenState.SOSActive -> SOSActiveScreenPremium(viewModel)
                             }
                         }
 
@@ -113,9 +130,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Intercept hardware Volume Up button to trigger SOS Active screen when clicked 3 times rapidly
+    // Intercept hardware Volume button to trigger SOS Active screen when clicked rapidly based on configuration
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+        val settings = viewModel.appSettings.value
+        val targetKey = settings?.shortcutKey ?: "VOLUME_UP"
+        val targetCount = settings?.shortcutPressCount ?: 3
+        
+        val expectedKeyCode = if (targetKey == "VOLUME_DOWN") {
+            KeyEvent.KEYCODE_VOLUME_DOWN
+        } else {
+            KeyEvent.KEYCODE_VOLUME_UP
+        }
+
+        if (keyCode == expectedKeyCode) {
             val currentTime = System.currentTimeMillis()
             if (currentTime - lastVolumeUpClickTime < 2500) {
                 volumeUpClickCount++
@@ -124,7 +151,7 @@ class MainActivity : ComponentActivity() {
             }
             lastVolumeUpClickTime = currentTime
 
-            if (volumeUpClickCount >= 3) {
+            if (volumeUpClickCount >= targetCount) {
                 volumeUpClickCount = 0
                 Toast.makeText(this, "Emergency volume key shortcut triggered!", Toast.LENGTH_LONG).show()
                 viewModel.navigateTo(ScreenState.SOSActive)
@@ -133,126 +160,275 @@ class MainActivity : ComponentActivity() {
         }
         return super.onKeyDown(keyCode, event)
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra("TRIGGER_SOS_DIRECT", false) == true) {
+            viewModel.navigateTo(ScreenState.SOSActive)
+        }
+    }
 }
 
 // 1. WELCOME SCREEN
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun WelcomeScreen(viewModel: GuardianViewModel) {
+    val isDark = isSystemInDarkTheme()
+    val backgroundColor = if (isDark) Color(0xFF121016) else Color(0xFFFAF9FD)
+    val cardBackgroundColor = if (isDark) Color(0xFF1E1B24) else Color.White
+    val primaryColor = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8)
+    val onSurfaceColor = if (isDark) Color(0xFFE6E1E9) else Color(0xFF1A1B1E)
+    val onSurfaceVariantColor = if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(backgroundColor)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Brand Header with clean spacing and subtle typography
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "GUARDIAN",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 4.sp,
-                    modifier = Modifier.testTag("app_title")
+            // Top Bar with Shield and Guardian Text
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Security,
+                    contentDescription = "Shield Logo",
+                    tint = primaryColor,
+                    modifier = Modifier.size(24.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "SAFETY SHIELD FOR WOMEN & CHILDREN",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
+                    text = "Guardian",
+                    color = primaryColor,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.5.sp,
-                    modifier = Modifier.padding(top = 6.dp)
+                    modifier = Modifier.testTag("app_title")
                 )
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Premium Hero Banner with organic rounded corners
+            // Hero section with nested concentric circles
             Box(
                 modifier = Modifier
-                    .size(290.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(28.dp))
+                    .size(300.dp)
+                    .align(Alignment.CenterHorizontally),
+                contentAlignment = Alignment.Center
             ) {
+                // Outer solid thin circle
+                Box(
+                    modifier = Modifier
+                        .size(280.dp)
+                        .border(1.dp, primaryColor.copy(alpha = 0.15f), CircleShape)
+                )
+
+                // Inner dashed thin circle
+                Canvas(modifier = Modifier.size(240.dp)) {
+                    drawCircle(
+                        color = primaryColor.copy(alpha = 0.25f),
+                        style = Stroke(
+                            width = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), 0f)
+                        )
+                    )
+                }
+
+                // Centered Image clipped to CircleShape
                 Image(
                     painter = painterResource(id = R.drawable.safety_welcome_hero),
                     contentDescription = "Safe confidence safety illustration",
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .size(190.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, cardBackgroundColor, CircleShape)
                 )
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Narrative core cards with soft shapes
+            // Narrative core card with soft shapes
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
+                colors = CardDefaults.cardColors(containerColor = cardBackgroundColor),
+                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.08f)),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Real-time Guardian Circle Alerts",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 16.sp,
+                        text = "Walk with Confidence,\nEvery Step of the Way.",
+                        color = primaryColor,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Instantly alarm, transmit live coordinates, and call trusted guardians under sudden key triggers or timer limits using WhatsApp and SMS.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
                         textAlign = TextAlign.Center,
-                        lineHeight = 18.sp
+                        lineHeight = 28.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "A calm, guiding hand for your daily journeys. Connect with your trusted circle and enjoy peace of mind with real-time safety monitoring.",
+                        color = onSurfaceVariantColor,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 19.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Button(
-                onClick = { viewModel.navigateTo(ScreenState.Login) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White
-                ),
-                shape = RoundedCornerShape(28.dp),
+            // Benefit Chips Row (FlowRow)
+            Spacer(modifier = Modifier.height(16.dp))
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .testTag("get_started_button")
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "Enter Safety Portal",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Default.ArrowForward,
-                    contentDescription = "Arrow forward icon",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
+                // Chip 1: Trusted Circles
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (isDark) Color(0xFF2E224F) else Color(0xFFE9DDFF))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VerifiedUser,
+                        contentDescription = "Verified icon",
+                        tint = if (isDark) Color(0xFFD0BCFF) else Color(0xFF522AA7),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Trusted Circles",
+                        color = if (isDark) Color(0xFFEADDFF) else Color(0xFF23005C),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                // Chip 2: Live Sharing
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (isDark) Color(0xFF4C1D1C) else Color(0xFFFFDAD6))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = "Location icon",
+                        tint = if (isDark) Color(0xFFFFB4AB) else Color(0xFF8B1816),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Live Sharing",
+                        color = if (isDark) Color(0xFFFFDAD6) else Color(0xFF410002),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                // Chip 3: Instant SOS
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (isDark) Color(0xFF2F2E33) else Color(0xFFEFEDF1))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bolt,
+                        contentDescription = "Bolt icon",
+                        tint = if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Instant SOS",
+                        color = if (isDark) Color(0xFFE3E2E6) else Color(0xFF1A1B1E),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
-            
-            Spacer(modifier = Modifier.height(16.dp))
+
+            // Bottom Actions (Get Started & I already have an account)
+            Spacer(modifier = Modifier.height(24.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Button(
+                    onClick = { viewModel.navigateTo(ScreenState.Login) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("get_started_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "Get Started",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Default.ArrowForward,
+                            contentDescription = "Arrow forward icon",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                TextButton(
+                    onClick = { viewModel.navigateTo(ScreenState.Login) }
+                ) {
+                    Text(
+                        text = "I already have an account",
+                        color = primaryColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
 }
@@ -607,42 +783,77 @@ fun SetupScreen(viewModel: GuardianViewModel) {
                 .fillMaxSize()
                 .padding(24.dp)
         ) {
-            // Step Header Indicator
+            val isDark = isSystemInDarkTheme()
+            val primaryColor = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8)
+
+            // Custom Progress Steps Row from HTML Design
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Step $step of 4",
-                    color = MaterialTheme.colorScheme.tertiary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = when (step) {
-                        1 -> "App Permissions"
-                        2 -> "Trusted Contacts"
-                        3 -> "Configure Options"
-                        else -> "Volume Shortcut"
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+                for (i in 1..4) {
+                    val isActive = i == step
+                    val isCompleted = i < step
+                    
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    isActive -> primaryColor
+                                    isCompleted -> primaryColor.copy(alpha = 0.15f)
+                                    else -> if (isDark) Color(0xFF2E2D30) else Color(0xFFEFEDF1)
+                                }
+                            )
+                            .border(
+                                width = if (isActive) 2.dp else 1.dp,
+                                color = when {
+                                    isActive -> primaryColor
+                                    isCompleted -> primaryColor
+                                    else -> if (isDark) Color(0xFF49454F) else Color(0xFFE3E2E6)
+                                },
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isCompleted) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Step $i Completed",
+                                tint = primaryColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Text(
+                                text = i.toString(),
+                                color = when {
+                                    isActive -> Color.White
+                                    else -> if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453)
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
 
-            // Step Progress bar
-            LinearProgressIndicator(
-                progress = { step / 4.0f },
-                color = MaterialTheme.colorScheme.tertiary,
-                trackColor = MaterialTheme.colorScheme.outline,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-            )
+                    if (i < 4) {
+                        // Horizontal connector line between steps
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(2.dp)
+                                .background(
+                                    if (step > i) primaryColor else if (isDark) Color(0xFF49454F) else Color(0xFFE3E2E6)
+                                )
+                                .padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -652,7 +863,7 @@ fun SetupScreen(viewModel: GuardianViewModel) {
                     1 -> PermissionsStepContent(viewModel)
                     2 -> ContactsStepContent(viewModel)
                     3 -> OptionsStepContent(viewModel)
-                    4 -> KeyShortcutStepContent()
+                    4 -> KeyShortcutStepContent(viewModel)
                 }
             }
 
@@ -710,6 +921,25 @@ fun SetupScreen(viewModel: GuardianViewModel) {
 }
 
 // STEP 1 CONTENT: PERMISSIONS
+fun isAccessibilityServiceEnabled(context: Context): Boolean {
+    val expectedComponentName = android.content.ComponentName(context, GuardianAccessibilityService::class.java)
+    val enabledServicesSetting = android.provider.Settings.Secure.getString(
+        context.contentResolver,
+        android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+
+    val colonSplitter = android.text.TextUtils.SimpleStringSplitter(':')
+    colonSplitter.setString(enabledServicesSetting)
+    while (colonSplitter.hasNext()) {
+        val componentNameString = colonSplitter.next()
+        val enabledService = android.content.ComponentName.unflattenFromString(componentNameString)
+        if (enabledService != null && enabledService == expectedComponentName) {
+            return true
+        }
+    }
+    return false
+}
+
 @Composable
 fun PermissionsStepContent(viewModel: GuardianViewModel) {
     val context = LocalContext.current
@@ -720,6 +950,21 @@ fun PermissionsStepContent(viewModel: GuardianViewModel) {
     val isContactsGranted = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     val isCallPhoneGranted = context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
     val isSmsGranted = context.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+
+    var isAccessibilityEnabled by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                isAccessibilityEnabled = isAccessibilityServiceEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
@@ -762,6 +1007,26 @@ fun PermissionsStepContent(viewModel: GuardianViewModel) {
             description = "Dispatches emergency notification text reports containing coordinates to your selected circle.",
             isGranted = isSmsGranted,
             icon = Icons.Default.Message
+        )
+
+        PermissionItemCard(
+            title = "Lock Screen Integration",
+            description = "Enables launching and displaying the full-screen emergency cancellation dashboard over your secure lock screen instantly.",
+            isGranted = true,
+            icon = Icons.Default.Lock
+        )
+
+        PermissionItemCard(
+            title = "Background Key Shortcut (Accessibility)",
+            description = "Click to enable. Intercepts volume buttons to launch the emergency screen even when the phone is locked or the app is closed.",
+            isGranted = isAccessibilityEnabled,
+            icon = Icons.Default.Accessibility,
+            onClick = {
+                if (!isAccessibilityEnabled) {
+                    val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    context.startActivity(intent)
+                }
+            }
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -809,13 +1074,20 @@ fun PermissionsStepContent(viewModel: GuardianViewModel) {
 }
 
 @Composable
-fun PermissionItemCard(title: String, description: String, isGranted: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+fun PermissionItemCard(
+    title: String,
+    description: String,
+    isGranted: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: (() -> Unit)? = null
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, if (isGranted) Color(0xFF006A6A) else MaterialTheme.colorScheme.outline),
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -1032,58 +1304,90 @@ fun ContactsStepContent(viewModel: GuardianViewModel) {
 fun OptionsStepContent(viewModel: GuardianViewModel) {
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
     val activeSettings = settings ?: AppSettingsEntity()
+    val isDark = isSystemInDarkTheme()
 
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
-            text = "Enable Safety Options",
+            text = "Feature Configuration",
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Select what security mechanisms trigger automatically when you authorize an SOS alarm.",
+            text = "Personalize your safety shield. Enable the tools that best fit your lifestyle.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
         )
 
         OptionToggleCard(
-            title = "Call Trusted Guardian",
-            description = "Auto dials your primary trusted contact when the SOS alert is initiated.",
+            title = "Auto-Call Trusted Contacts",
+            description = "Instantly dials your primary circle when SOS is triggered.",
             checked = activeSettings.callTrustedEnabled,
             onCheckedChange = {
-                viewModel.updateSettings(it, activeSettings.sosLightEnabled, activeSettings.sosCallOfficialEnabled)
+                viewModel.updateSettings(it, activeSettings.sosLightEnabled, activeSettings.sosCallOfficialEnabled, activeSettings.locationSharingEnabled)
             },
-            icon = Icons.Default.PhoneCallback
+            icon = Icons.Default.ContactPhone,
+            iconBg = if (isDark) Color(0xFF2E224F) else Color(0xFFE9DDFF),
+            iconColor = if (isDark) Color(0xFFD0BCFF) else Color(0xFF522AA7)
         )
 
         OptionToggleCard(
-            title = "Emergency SOS Flashlight",
-            description = "Flashes your hardware camera LED in a rapid blink pattern as a visual beacon.",
+            title = "SOS Flashlight",
+            description = "Pulses your phone flash in Morse code for high visibility.",
             checked = activeSettings.sosLightEnabled,
             onCheckedChange = {
-                viewModel.updateSettings(activeSettings.callTrustedEnabled, it, activeSettings.sosCallOfficialEnabled)
+                viewModel.updateSettings(activeSettings.callTrustedEnabled, it, activeSettings.sosCallOfficialEnabled, activeSettings.locationSharingEnabled)
             },
-            icon = Icons.Default.FlashlightOn
+            icon = Icons.Default.FlashlightOn,
+            iconBg = if (isDark) Color(0xFF4C1D1C) else Color(0xFFFFDAD6),
+            iconColor = if (isDark) Color(0xFFFFB4AB) else Color(0xFF8B1816)
         )
 
         OptionToggleCard(
-            title = "Official Services Panel",
-            description = "Enables rapid dials to Police, Ambulance, and Firefighters inside active panels.",
+            title = "Official Services",
+            description = "One-tap routing to local Police and Ambulance dispatch.",
             checked = activeSettings.sosCallOfficialEnabled,
             onCheckedChange = {
-                viewModel.updateSettings(activeSettings.callTrustedEnabled, activeSettings.sosLightEnabled, it)
+                viewModel.updateSettings(activeSettings.callTrustedEnabled, activeSettings.sosLightEnabled, it, activeSettings.locationSharingEnabled)
             },
-            icon = Icons.Default.LocalPolice
+            icon = Icons.Default.LocalPolice,
+            iconBg = if (isDark) Color(0xFF4C1D1C) else Color(0xFFFFDAD6),
+            iconColor = if (isDark) Color(0xFFFFB4AB) else Color(0xFF93000A)
+        )
+
+        OptionToggleCard(
+            title = "Live Location Sharing",
+            description = "Broadcasts your real-time path to trusted contacts.",
+            checked = activeSettings.locationSharingEnabled,
+            onCheckedChange = {
+                viewModel.updateSettings(activeSettings.callTrustedEnabled, activeSettings.sosLightEnabled, activeSettings.sosCallOfficialEnabled, it)
+            },
+            icon = Icons.Default.LocationOn,
+            iconBg = if (isDark) Color(0xFF241E47) else Color(0xFFEADDFF),
+            iconColor = if (isDark) Color(0xFFD1BCFF) else Color(0xFF5429A6)
         )
     }
 }
 
 @Composable
-fun OptionToggleCard(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+fun OptionToggleCard(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconBg: Color,
+    iconColor: Color
+) {
+    val isDark = isSystemInDarkTheme()
+    val cardBg = if (isDark) Color(0xFF1E1B24) else Color.White
+    val primaryColor = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8)
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = BorderStroke(1.5.dp, if (checked) primaryColor.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
@@ -1092,18 +1396,37 @@ fun OptionToggleCard(title: String, description: String, checked: Boolean, onChe
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (checked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconColor,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
 
             Spacer(modifier = Modifier.width(16.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = description,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
@@ -1113,9 +1436,9 @@ fun OptionToggleCard(title: String, description: String, checked: Boolean, onChe
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = MaterialTheme.colorScheme.tertiary,
-                    uncheckedThumbColor = MaterialTheme.colorScheme.outline,
-                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                    checkedTrackColor = primaryColor,
+                    uncheckedThumbColor = if (isDark) Color(0xFF8C8A91) else Color(0xFF7A7484),
+                    uncheckedTrackColor = if (isDark) Color(0xFF323035) else Color(0xFFE3E2E6)
                 ),
                 modifier = Modifier.testTag("toggle_${title.replace(" ", "_")}")
             )
@@ -1123,9 +1446,14 @@ fun OptionToggleCard(title: String, description: String, checked: Boolean, onChe
     }
 }
 
-// STEP 4 CONTENT: BUTTON ANIMATION EXPLANATION
+// STEP 4 CONTENT: BUTTON ANIMATION EXPLANATION AND INTERACTIVE SHORTCUT CONFIGURATION
 @Composable
-fun KeyShortcutStepContent() {
+fun KeyShortcutStepContent(viewModel: GuardianViewModel) {
+    val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val activeSettings = settings ?: AppSettingsEntity()
+    val isDark = isSystemInDarkTheme()
+    val primaryColor = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8)
+
     val infiniteTransition = rememberInfiniteTransition(label = "key_pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1.0f,
@@ -1138,7 +1466,9 @@ fun KeyShortcutStepContent() {
     )
 
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
@@ -1149,61 +1479,143 @@ fun KeyShortcutStepContent() {
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = "Your absolute fallback background trigger. Memorize this emergency key sequence:",
+            text = "Your absolute fallback background trigger. Personalize your key combination and rapid press count below.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 32.dp)
+                .padding(top = 4.dp, bottom = 20.dp)
         )
 
+        // Pulsing Circle Indicator
         Box(
             modifier = Modifier
-                .size(180.dp)
+                .size(150.dp)
                 .scale(pulseScale)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.tertiaryContainer)
-                .border(2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f), CircleShape),
+                .background(if (isDark) Color(0xFF2E224F) else Color(0xFFE9DDFF))
+                .border(2.dp, primaryColor.copy(alpha = 0.3f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     imageVector = Icons.Default.PhonelinkRing,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(56.dp)
+                    tint = primaryColor,
+                    modifier = Modifier.size(48.dp)
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Press 3x",
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    fontSize = 16.sp,
+                    text = "Press ${activeSettings.shortcutPressCount}x",
+                    color = primaryColor,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Black
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(40.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
+        // CONFIGURATION CARD
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF1E1B24) else Color.White),
+            border = BorderStroke(1.dp, if (isDark) Color(0xFF2E2B35) else Color(0xFFE3E2E6)),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.AdsClick, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Volume Up & Power button", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(modifier = Modifier.height(8.dp))
+                // 1. CHOOSE TRIGGER KEY
                 Text(
-                    text = "Pressing your device volume up and power keys 3 times in quick succession launches the full-bleed emergency screen instantly from anywhere — even if the phone screen is locked or asleep.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
+                    text = "Trigger Button Combo:",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val keys = listOf("VOLUME_UP" to "Power + Vol Up", "VOLUME_DOWN" to "Power + Vol Down")
+                    keys.forEach { (keyVal, label) ->
+                        val isSelected = activeSettings.shortcutKey == keyVal
+                        Button(
+                            onClick = {
+                                viewModel.updateSettings(shortcutKey = keyVal)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isSelected) primaryColor else (if (isDark) Color(0xFF2A282F) else Color(0xFFF4F3F7)),
+                                contentColor = if (isSelected) Color.White else (if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453))
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // 2. CHOOSE PRESS COUNT
+                Text(
+                    text = "Number of Quick Press Triggers:",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (count in 1..5) {
+                        val isSelected = activeSettings.shortcutPressCount == count
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) primaryColor else (if (isDark) Color(0xFF2A282F) else Color(0xFFF4F3F7)))
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSelected) primaryColor else (if (isDark) Color(0xFF3C3A42) else Color(0xFFE3E2E6)),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    viewModel.updateSettings(shortcutPressCount = count)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${count}x",
+                                color = if (isSelected) Color.White else (if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453)),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // EXPLANATION ROW
+                Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 4.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.AdsClick,
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val keyNameLabel = if (activeSettings.shortcutKey == "VOLUME_UP") "Volume Up" else "Volume Down"
+                    Text(
+                        text = "Rapidly pressing your device $keyNameLabel and Power buttons ${activeSettings.shortcutPressCount} times in quick succession will instantly launch the full-bleed emergency screen from anywhere — even if the phone screen is locked or asleep.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
             }
         }
     }
@@ -1684,6 +2096,9 @@ fun DashboardScreen(viewModel: GuardianViewModel) {
                     DashboardOptionRow("Direct Guardian Dial", activeSettings.callTrustedEnabled)
                     DashboardOptionRow("SOS Camera Beacon Light", activeSettings.sosLightEnabled)
                     DashboardOptionRow("Emergency Services Dials", activeSettings.sosCallOfficialEnabled)
+                    DashboardOptionRow("Live Location Sharing", activeSettings.locationSharingEnabled)
+                    val shortcutKeyLabel = if (activeSettings.shortcutKey == "VOLUME_UP") "Vol Up" else "Vol Down"
+                    DashboardOptionRow("Active Shortcut: Power + $shortcutKeyLabel x${activeSettings.shortcutPressCount}", true)
                 }
             }
 
@@ -1884,15 +2299,20 @@ fun SOSActiveScreen(viewModel: GuardianViewModel) {
     val isSirenPlaying by viewModel.isSirenPlaying.collectAsStateWithLifecycle()
     val isFlashlightOn by viewModel.isFlashlightOn.collectAsStateWithLifecycle()
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val activeSettings = settings ?: AppSettingsEntity()
 
     var showCancelPinDialog by remember { mutableStateOf(false) }
     var cancelPinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
 
-    // Automatically trigger sirens and flashlights as safety indication when screen loads
+    // Automatically trigger sirens and flashlights as safety indication when screen loads if enabled in settings
     LaunchedEffect(Unit) {
         viewModel.startSiren(context)
-        viewModel.startFlashlight(context)
+        
+        if (activeSettings.sosLightEnabled) {
+            viewModel.startFlashlight(context)
+        }
     }
 
     // Auto close screen if timer completes (60 seconds)
@@ -2030,95 +2450,99 @@ fun SOSActiveScreen(viewModel: GuardianViewModel) {
             }
 
             // BOX 2: GOVERNMENT EMERGENCY SERVICES
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF161B26)),
-                border = BorderStroke(1.dp, Color(0xFF2C354A)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "GOVERNMENT OFFICIAL SERVICES",
-                        color = Color(0xFFFF8A80),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+            if (activeSettings.sosCallOfficialEnabled) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF161B26)),
+                    border = BorderStroke(1.dp, Color(0xFF2C354A)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "GOVERNMENT OFFICIAL SERVICES",
+                            color = Color(0xFFFF8A80),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    EmergencyServiceRowDark(
-                        name = "Police Response (Emergency Dial)",
-                        number = "100",
-                        onClick = { viewModel.makeDirectCall(context, "100") }
-                    )
-                    HorizontalDivider(color = Color(0xFF2C354A), thickness = 0.5.dp)
-                    EmergencyServiceRowDark(
-                        name = "Ambulance Medical Aid",
-                        number = "102",
-                        onClick = { viewModel.makeDirectCall(context, "102") }
-                    )
-                    HorizontalDivider(color = Color(0xFF2C354A), thickness = 0.5.dp)
-                    EmergencyServiceRowDark(
-                        name = "Firefighters Department",
-                        number = "101",
-                        onClick = { viewModel.makeDirectCall(context, "101") }
-                    )
+                        EmergencyServiceRowDark(
+                            name = "Police Response (Emergency Dial)",
+                            number = "100",
+                            onClick = { viewModel.makeDirectCall(context, "100") }
+                        )
+                        HorizontalDivider(color = Color(0xFF2C354A), thickness = 0.5.dp)
+                        EmergencyServiceRowDark(
+                            name = "Ambulance Medical Aid",
+                            number = "102",
+                            onClick = { viewModel.makeDirectCall(context, "102") }
+                        )
+                        HorizontalDivider(color = Color(0xFF2C354A), thickness = 0.5.dp)
+                        EmergencyServiceRowDark(
+                            name = "Firefighters Department",
+                            number = "101",
+                            onClick = { viewModel.makeDirectCall(context, "101") }
+                        )
+                    }
                 }
             }
 
             // BOX 3: LIVE LOCATION TRANSMITS
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF161B26)),
-                border = BorderStroke(1.dp, Color(0xFF2C354A)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "DISPATCH GPS LOCATION ALERTS",
-                        color = Color(0xFFB39DDB),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+            if (activeSettings.locationSharingEnabled) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF161B26)),
+                    border = BorderStroke(1.dp, Color(0xFF2C354A)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "DISPATCH GPS LOCATION ALERTS",
+                            color = Color(0xFFB39DDB),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                    if (trustedContacts.isEmpty()) {
-                        Text("Add contacts in settings to send messages.", color = Color.Gray, fontSize = 11.sp)
-                    } else {
-                        val primaryContact = trustedContacts.first()
+                        if (trustedContacts.isEmpty()) {
+                            Text("Add contacts in settings to send messages.", color = Color.Gray, fontSize = 11.sp)
+                        } else {
+                            val primaryContact = trustedContacts.first()
 
-                        Button(
-                            onClick = { viewModel.shareLiveLocationWhatsApp(context, primaryContact.phone) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
-                            shape = RoundedCornerShape(28.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .padding(bottom = 8.dp)
-                        ) {
-                            Icon(Icons.Default.Message, contentDescription = "WhatsApp", tint = Color.White)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Share Location via WhatsApp", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
-                        }
+                            Button(
+                                onClick = { viewModel.shareLiveLocationWhatsApp(context, primaryContact.phone) },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
+                                shape = RoundedCornerShape(28.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .padding(bottom = 8.dp)
+                            ) {
+                                Icon(Icons.Default.Message, contentDescription = "WhatsApp", tint = Color.White)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Share Location via WhatsApp", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                            }
 
-                        Button(
-                            onClick = { viewModel.shareLiveLocationBoth(context, primaryContact.phone) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1E2638),
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(28.dp),
-                            border = BorderStroke(1.dp, Color(0xFF2C354A)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                        ) {
-                            Icon(Icons.Default.GpsFixed, contentDescription = "Both GPS", tint = Color(0xFFB39DDB))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Send Location via WhatsApp & SMS", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            Button(
+                                onClick = { viewModel.shareLiveLocationBoth(context, primaryContact.phone) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF1E2638),
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(28.dp),
+                                border = BorderStroke(1.dp, Color(0xFF2C354A)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                            ) {
+                                Icon(Icons.Default.GpsFixed, contentDescription = "Both GPS", tint = Color(0xFFB39DDB))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Send Location via WhatsApp & SMS", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
                         }
                     }
                 }
@@ -2440,6 +2864,820 @@ fun FakeCallOverlay(viewModel: GuardianViewModel) {
                     Text("End Call", color = Color.White, fontSize = 12.sp)
                 }
             }
+        }
+    }
+}
+
+// 5B. HIGH-FIDELITY SOS ACTIVE SCREEN (PREMIUM DESIGN)
+@Composable
+fun SOSActiveScreenPremium(viewModel: GuardianViewModel) {
+    val context = LocalContext.current
+    val timer by viewModel.sosTimer.collectAsStateWithLifecycle()
+    val trustedContacts by viewModel.trustedContacts.collectAsStateWithLifecycle()
+    val isSirenPlaying by viewModel.isSirenPlaying.collectAsStateWithLifecycle()
+    val isFlashlightOn by viewModel.isFlashlightOn.collectAsStateWithLifecycle()
+    val profile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val activeSettings = settings ?: AppSettingsEntity()
+
+    val isDark = isSystemInDarkTheme()
+
+    var showCancelPinDialog by remember { mutableStateOf(false) }
+    var cancelPinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
+
+    // Automatically trigger sirens and flashlights as safety indication when screen loads if enabled in settings
+    LaunchedEffect(Unit) {
+        viewModel.startSiren(context)
+        
+        if (activeSettings.sosLightEnabled) {
+            viewModel.startFlashlight(context)
+        }
+    }
+
+    // Auto close screen if timer completes (60 seconds)
+    LaunchedEffect(timer) {
+        if (timer == 0) {
+            viewModel.navigateTo(ScreenState.MainDashboard)
+        }
+    }
+
+    Scaffold(
+        bottomBar = {
+            Row(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .fillMaxWidth()
+                    .background(if (isDark) Color(0xFF121016) else Color(0xFFFAF9FD))
+                    .border(width = 1.dp, color = if (isDark) Color(0xFF2E2B35) else Color(0xFFE3E2E6))
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Flashlight Tool
+                StickyToolButton(
+                    icon = Icons.Default.FlashlightOn,
+                    label = "Flashlight",
+                    isActive = isFlashlightOn,
+                    onClick = {
+                        if (isFlashlightOn) viewModel.stopFlashlight() else viewModel.startFlashlight(context)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+
+                // Loud Siren Tool
+                StickyToolButton(
+                    icon = Icons.Default.Campaign,
+                    label = "Loud Siren",
+                    isActive = isSirenPlaying,
+                    onClick = {
+                        if (isSirenPlaying) viewModel.stopSiren() else viewModel.startSiren(context)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+
+                // Alarm Sound Tool
+                StickyToolButton(
+                    icon = Icons.Default.NotificationImportant,
+                    label = "Alarm Sound",
+                    isActive = isSirenPlaying,
+                    onClick = {
+                        if (isSirenPlaying) viewModel.stopSiren() else viewModel.startSiren(context)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        },
+        containerColor = Color.Transparent
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(
+                    Brush.verticalGradient(
+                        colors = if (isDark) {
+                            listOf(Color(0xFF121016), Color(0xFF351515))
+                        } else {
+                            listOf(Color(0xFFFAF9FD), Color(0xFFFFDAD6))
+                        }
+                    )
+                )
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            // Countdown Timer Ring matching the image exact
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .padding(top = 20.dp)
+                    .size(130.dp)
+            ) {
+                // Background track
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = if (isDark) Color(0xFF3E1F22) else Color(0xFFFFDAD6),
+                        radius = size.minDimension / 2 - 8.dp.toPx(),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 8.dp.toPx())
+                    )
+                }
+                // Animated progress arc
+                val animatedProgress = timer / 60f
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawArc(
+                        color = Color(0xFFBA1A1A),
+                        startAngle = -90f,
+                        sweepAngle = animatedProgress * 360f,
+                        useCenter = false,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 8.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        ),
+                        topLeft = Offset(8.dp.toPx(), 8.dp.toPx()),
+                        size = Size(size.width - 16.dp.toPx(), size.height - 16.dp.toPx())
+                    )
+                }
+                // Text inside
+                Text(
+                    text = timer.toString(),
+                    color = Color(0xFFBA1A1A),
+                    fontSize = 48.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-2).sp
+                )
+            }
+
+            // Heading & Subtitle
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Emergency SOS Triggered",
+                    color = if (isDark) Color.White else Color(0xFF1A1B1E),
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Authorities and contacts will be notified when timer reaches zero.",
+                    color = if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+            }
+
+            // Big Prominent Cancel Button
+            Button(
+                onClick = {
+                    showCancelPinDialog = true
+                    cancelPinInput = ""
+                    pinError = false
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isDark) Color(0xFF1E1B24) else Color.White,
+                    contentColor = Color(0xFFBA1A1A)
+                ),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(2.dp, Color(0xFFBA1A1A)),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .testTag("cancel_sos_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Cancel",
+                    tint = Color(0xFFBA1A1A),
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "CANCEL SOS",
+                    color = Color(0xFFBA1A1A),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.5.sp
+                )
+            }
+
+            // Trusted Contacts Card Section
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isDark) Color(0xFF1E1B24) else Color.White
+                ),
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2E2B35) else Color(0xFFE3E2E6)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Group,
+                            contentDescription = null,
+                            tint = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Trusted Contacts",
+                            color = if (isDark) Color.White else Color(0xFF1A1B1E),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (trustedContacts.isEmpty()) {
+                        Text(
+                            text = "No emergency contacts added yet.",
+                            color = if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    } else {
+                        trustedContacts.forEach { contact ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp)
+                                    .background(
+                                        color = if (isDark) Color(0xFF2E2B35) else Color(0xFFFAF9FD),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isDark) Color(0xFF3E3A46) else Color(0xFFE3E2E6),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    // Custom visual avatar with nice background and gradient letter
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.radialGradient(
+                                                    colors = listOf(
+                                                        Color(0xFFD0BCFF),
+                                                        Color(0xFF532AA8)
+                                                    )
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = contact.name.take(1).uppercase(),
+                                            color = Color.White,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Black
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = contact.name,
+                                            color = if (isDark) Color.White else Color(0xFF1A1B1E),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Emergency Contact • ${contact.phone}",
+                                            color = if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = { viewModel.shareLiveLocationBoth(context, contact.phone) },
+                                        modifier = Modifier
+                                            .background(
+                                                if (isDark) Color(0xFF351515) else Color(0xFFFFDAD6),
+                                                CircleShape
+                                            )
+                                            .size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.LocationOn,
+                                            contentDescription = "Share Location",
+                                            tint = if (isDark) Color(0xFFFFB4AB) else Color(0xFFBA1A1A),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { viewModel.makeDirectCall(context, contact.phone) },
+                                        modifier = Modifier
+                                            .background(
+                                                if (isDark) Color(0xFF2E224F) else Color(0xFFE9DDFF),
+                                                CircleShape
+                                            )
+                                            .size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Call,
+                                            contentDescription = "Call Contact",
+                                            tint = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Emergency Messaging Card Section (Separated Quick Message box)
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isDark) Color(0xFF1E1B24) else Color.White
+                ),
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2E2B35) else Color(0xFFE3E2E6)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Message,
+                            contentDescription = null,
+                            tint = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Emergency Quick Message",
+                            color = if (isDark) Color.White else Color(0xFF1A1B1E),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Text(
+                        text = "Instantly dispatch location coordinates to your first trusted contact via SMS or WhatsApp.",
+                        color = if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
+
+                    if (trustedContacts.isEmpty()) {
+                        Text(
+                            text = "Please add at least one trusted contact to use quick messaging.",
+                            color = if (isDark) Color(0xFFFFB4AB) else Color(0xFFBA1A1A),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        val primaryContact = trustedContacts.first()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // SMS Alert Button
+                            Button(
+                                onClick = { viewModel.shareLiveLocationSMS(context, primaryContact.phone) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isDark) Color(0xFF2E2B35) else Color(0xFFFAF9FD),
+                                    contentColor = if (isDark) Color.White else Color(0xFF1A1B1E)
+                                ),
+                                border = BorderStroke(1.dp, if (isDark) Color(0xFF3E3A46) else Color(0xFFE3E2E6)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Sms,
+                                        contentDescription = null,
+                                        tint = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Send SMS", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            // WhatsApp Alert Button
+                            Button(
+                                onClick = { viewModel.shareLiveLocationWhatsApp(context, primaryContact.phone) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isDark) Color(0xFF2E224F) else Color(0xFFEADDFF),
+                                    contentColor = if (isDark) Color.White else Color(0xFF532AA8)
+                                ),
+                                border = BorderStroke(1.dp, if (isDark) Color(0xFF3E3A46) else Color(0xFFD0BCFF)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Chat,
+                                        contentDescription = null,
+                                        tint = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("WhatsApp", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Government Services Section
+            if (activeSettings.sosCallOfficialEnabled) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isDark) Color(0xFF1E1B24) else Color.White
+                    ),
+                    border = BorderStroke(1.dp, if (isDark) Color(0xFF2E2B35) else Color(0xFFE3E2E6)),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = Color(0xFFBA1A1A),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Government Services",
+                                color = if (isDark) Color.White else Color(0xFF1A1B1E),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        // Police major card
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    color = if (isDark) Color(0xFF351A1A) else Color(0xFFFFDAD6),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isDark) Color(0xFF4E2323) else Color(0xFFFFB4AB),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.LocalPolice,
+                                    contentDescription = null,
+                                    tint = Color(0xFFBA1A1A),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "Police Department",
+                                    color = if (isDark) Color(0xFFFFB4AB) else Color(0xFF93000A),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Button(
+                                onClick = { viewModel.makeDirectCall(context, "100") },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFBA1A1A),
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("CALL 100", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Ambulance & Firefighter Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = { viewModel.makeDirectCall(context, "102") },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isDark) Color(0xFF2E2B35) else Color(0xFFFAF9FD),
+                                    contentColor = if (isDark) Color.White else Color(0xFF1A1B1E)
+                                ),
+                                border = BorderStroke(1.dp, if (isDark) Color(0xFF3E3A46) else Color(0xFFE3E2E6)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(64.dp)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Default.MedicalServices,
+                                        contentDescription = null,
+                                        tint = Color(0xFFBA1A1A),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("Ambulance", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Button(
+                                onClick = { viewModel.makeDirectCall(context, "101") },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isDark) Color(0xFF2E2B35) else Color(0xFFFAF9FD),
+                                    contentColor = if (isDark) Color.White else Color(0xFF1A1B1E)
+                                ),
+                                border = BorderStroke(1.dp, if (isDark) Color(0xFF3E3A46) else Color(0xFFE3E2E6)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(64.dp)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Default.Whatshot,
+                                        contentDescription = null,
+                                        tint = Color(0xFFBA1A1A),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("Firefighter", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live Location Status Banner
+            if (activeSettings.locationSharingEnabled) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = if (isDark) Color(0xFF4C1D1C) else Color(0xFFFFDAD6),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(Color.White.copy(alpha = 0.2f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocationOn,
+                                contentDescription = null,
+                                tint = if (isDark) Color(0xFFFFDAD6) else Color(0xFFBA1A1A),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Sharing Live Location",
+                                color = if (isDark) Color.White else Color(0xFF93000A),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "WhatsApp & SMS alerts active",
+                                color = if (isDark) Color(0xFFFFB4AB) else Color(0xFFBA1A1A),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = activeSettings.locationSharingEnabled,
+                        onCheckedChange = {
+                            viewModel.updateSettings(locationSharing = it)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = if (isDark) Color.White else Color(0xFF93000A)
+                        )
+                    )
+                }
+            }
+
+            // Live Map Preview Card
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF2E2B35) else Color(0xFFE3E2E6)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(130.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(if (isDark) Color(0xFF131118) else Color(0xFFFAF9FD))
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val pathColor = if (isDark) Color(0xFF2C2538) else Color(0xFFEADDFF)
+                        
+                        // Draw grid-based streets
+                        drawLine(color = pathColor, start = Offset(w * 0.2f, 0f), end = Offset(w * 0.2f, h), strokeWidth = 8.dp.toPx())
+                        drawLine(color = pathColor, start = Offset(w * 0.6f, 0f), end = Offset(w * 0.6f, h), strokeWidth = 12.dp.toPx())
+                        drawLine(color = pathColor, start = Offset(0f, h * 0.4f), end = Offset(w, h * 0.4f), strokeWidth = 10.dp.toPx())
+                        drawLine(color = pathColor, start = Offset(0f, h * 0.75f), end = Offset(w, h * 0.75f), strokeWidth = 6.dp.toPx())
+                        
+                        // Draw a curved diagonal highway
+                        drawArc(
+                            color = pathColor,
+                            startAngle = 180f,
+                            sweepAngle = 90f,
+                            useCenter = false,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 16.dp.toPx(),
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            ),
+                            topLeft = Offset(-w * 0.2f, -h * 0.2f),
+                            size = Size(w * 0.9f, h * 1.2f)
+                        )
+
+                        // Glowing pulsing red locator dot
+                        val centerPoint = Offset(w * 0.6f, h * 0.4f)
+                        drawCircle(
+                            color = Color(0xFFBA1A1A).copy(alpha = 0.2f),
+                            radius = 24.dp.toPx(),
+                            center = centerPoint
+                        )
+                        drawCircle(
+                            color = Color(0xFFBA1A1A),
+                            radius = 8.dp.toPx(),
+                            center = centerPoint
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 3.dp.toPx(),
+                            center = centerPoint
+                        )
+                    }
+                    
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                            .background(if (isDark) Color(0xCC000000) else Color(0xCCFFFFFF), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "LIVE BROADCAST ACTIVE",
+                            color = Color(0xFFBA1A1A),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+
+        // Secure Disarm Cancellation Dialog
+        if (showCancelPinDialog) {
+            AlertDialog(
+                onDismissRequest = { showCancelPinDialog = false },
+                title = { Text("Secure Disarm Authorization", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
+                text = {
+                    Column {
+                        Text("Please input your 4-digit security PIN to authorize alarm disarming and broadcast safe status.", fontSize = 13.sp)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        OutlinedTextField(
+                            value = cancelPinInput,
+                            onValueChange = { if (it.length <= 4) { cancelPinInput = it; pinError = false } },
+                            label = { Text("Secure PIN") },
+                            leadingIcon = { Icon(Icons.Default.Lock, null) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            visualTransformation = PasswordVisualTransformation(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (pinError) {
+                            Text("Incorrect PIN! System remains fully armed.", color = Color.Red, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val user = profile
+                            val correctPin = user?.pin ?: "1234"
+                            if (cancelPinInput == correctPin) {
+                                showCancelPinDialog = false
+                                viewModel.stopSiren()
+                                viewModel.stopFlashlight()
+                                viewModel.stopSOSTimer()
+                                viewModel.navigateTo(ScreenState.MainDashboard)
+                                Toast.makeText(context, "System successfully disarmed.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                pinError = true
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Verify & Disarm", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCancelPinDialog = false }) {
+                        Text("Keep Armed", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun StickyToolButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    isActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = isSystemInDarkTheme()
+    val activeBg = if (isDark) Color(0xFF2E224F) else Color(0xFFEADDFF)
+    val activeBorderColor = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8)
+    val activeColor = if (isDark) Color(0xFFD0BCFF) else Color(0xFF532AA8)
+
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (isActive) activeBg else (if (isDark) Color(0xFF1C1B22) else Color(0xFFFAF9FD)),
+            contentColor = if (isActive) activeColor else (if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453))
+        ),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isActive) activeBorderColor else (if (isDark) Color(0xFF2E2B35) else Color(0xFFE3E2E6))
+        ),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(8.dp),
+        modifier = modifier.height(68.dp)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isActive) activeColor else (if (isDark) Color(0xFFCAC4D0) else Color(0xFF494453)),
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label.uppercase(),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.5.sp
+            )
         }
     }
 }

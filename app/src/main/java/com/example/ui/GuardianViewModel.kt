@@ -231,14 +231,24 @@ class GuardianViewModel(private val repository: GuardianRepository) : ViewModel(
         }
     }
 
-    fun updateSettings(callTrusted: Boolean, sosLight: Boolean, officialCall: Boolean) {
+    fun updateSettings(
+        callTrusted: Boolean = appSettings.value?.callTrustedEnabled ?: true,
+        sosLight: Boolean = appSettings.value?.sosLightEnabled ?: true,
+        officialCall: Boolean = appSettings.value?.sosCallOfficialEnabled ?: true,
+        locationSharing: Boolean = appSettings.value?.locationSharingEnabled ?: true,
+        shortcutKey: String = appSettings.value?.shortcutKey ?: "VOLUME_UP",
+        shortcutPressCount: Int = appSettings.value?.shortcutPressCount ?: 3
+    ) {
         viewModelScope.launch {
             val currentSettings = appSettings.value ?: AppSettingsEntity()
             repository.saveSettings(
                 currentSettings.copy(
                     callTrustedEnabled = callTrusted,
                     sosLightEnabled = sosLight,
-                    sosCallOfficialEnabled = officialCall
+                    sosCallOfficialEnabled = officialCall,
+                    locationSharingEnabled = locationSharing,
+                    shortcutKey = shortcutKey,
+                    shortcutPressCount = shortcutPressCount
                 )
             )
         }
@@ -421,6 +431,21 @@ class GuardianViewModel(private val repository: GuardianRepository) : ViewModel(
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
+            }
+        }
+    }
+
+    // Share live location through SMS specifically
+    fun shareLiveLocationSMS(context: Context, contactPhone: String) {
+        incrementFeatureCount("sms_location_only")
+        viewModelScope.launch {
+            val user = repository.getUserProfileDirect()
+            val customMsg = user?.emergencyMessage ?: "Emergency SOS! Help me!"
+            
+            getCurrentLocation(context) { lat, lng ->
+                val mapsUrl = "https://maps.google.com/?q=$lat,$lng"
+                val finalMessage = "$customMsg\nMy Location: $mapsUrl"
+                sendSmsDirect(context, contactPhone, finalMessage)
             }
         }
     }

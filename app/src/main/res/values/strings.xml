@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Guardian SOS</string>
+    <string name="accessibility_service_description">Enables physical key shortcuts to rapidly launch the emergency screen in extreme danger from any screen or locked state.</string>
 </resources>
