@@ -32,5 +32,6 @@ data class AppSettingsEntity(
     @PrimaryKey val id: Int = 1,
     val callTrustedEnabled: Boolean = true,
     val sosLightEnabled: Boolean = true,
-    val sosCallOfficialEnabled: Boolean = true
+    val sosCallOfficialEnabled: Boolean = true,
+    val themePreference: String = "system"
 )

@@ -233,12 +233,22 @@ class GuardianViewModel(private val repository: GuardianRepository) : ViewModel(
 
     fun updateSettings(callTrusted: Boolean, sosLight: Boolean, officialCall: Boolean) {
         viewModelScope.launch {
+            val currentSettings = appSettings.value ?: AppSettingsEntity()
             repository.saveSettings(
-                AppSettingsEntity(
+                currentSettings.copy(
                     callTrustedEnabled = callTrusted,
                     sosLightEnabled = sosLight,
                     sosCallOfficialEnabled = officialCall
                 )
+            )
+        }
+    }
+
+    fun updateThemePreference(themePref: String) {
+        viewModelScope.launch {
+            val currentSettings = appSettings.value ?: AppSettingsEntity()
+            repository.saveSettings(
+                currentSettings.copy(themePreference = themePref)
             )
         }
     }

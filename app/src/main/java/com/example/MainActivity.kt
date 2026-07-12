@@ -65,7 +65,16 @@ class MainActivity : ComponentActivity() {
         viewModel = ViewModelProvider(this, factory)[GuardianViewModel::class.java]
 
         setContent {
-            MyApplicationTheme {
+            val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+            val themePref = settings?.themePreference ?: "system"
+            val systemInDark = isSystemInDarkTheme()
+            val useDarkTheme = when (themePref) {
+                "dark" -> true
+                "light" -> false
+                else -> systemInDark
+            }
+
+            MyApplicationTheme(darkTheme = useDarkTheme) {
                 val screenState by viewModel.screenState.collectAsStateWithLifecycle()
                 val isFakeCallActive by viewModel.isFakeCallActive.collectAsStateWithLifecycle()
 
@@ -1266,19 +1275,48 @@ fun DashboardScreen(viewModel: GuardianViewModel) {
                     }
                 }
 
-                IconButton(
-                    onClick = {
-                        viewModel.navigateTo(ScreenState.Setup)
-                    },
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-                        .testTag("edit_setup_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Edit settings",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val themePref = settings?.themePreference ?: "system"
+                    IconButton(
+                        onClick = {
+                            val nextTheme = when (themePref) {
+                                "dark" -> "light"
+                                "light" -> "system"
+                                else -> "dark"
+                            }
+                            viewModel.updateThemePreference(nextTheme)
+                            Toast.makeText(context, "Theme set to: ${nextTheme.uppercase()}", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                            .testTag("theme_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = when (themePref) {
+                                "dark" -> Icons.Default.DarkMode
+                                "light" -> Icons.Default.LightMode
+                                else -> Icons.Default.SettingsSuggest
+                            },
+                            contentDescription = "Toggle Theme Mode",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            viewModel.navigateTo(ScreenState.Setup)
+                        },
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                            .testTag("edit_setup_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Edit settings",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
 
